@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Redis GEO 地标管理系统</title>
+
+    ```
+    <style>
+
+        *{
+            margin:0;
+            padding:0;
+            box-sizing:border-box;
+        }
+
+        body{
+            font-family:"Microsoft YaHei",sans-serif;
+            background:#f4f6f9;
+        }
+
+        .header{
+            background:#1677ff;
+            color:white;
+            text-align:center;
+            padding:20px;
+            font-size:28px;
+            font-weight:bold;
+        }
+
+        .container{
+            width:95%;
+            margin:20px auto;
+        }
+
+        .panel{
+            background:white;
+            padding:20px;
+            border-radius:10px;
+            box-shadow:0 2px 10px rgba(0,0,0,.1);
+            margin-bottom:20px;
+        }
+
+        button{
+            padding:10px 18px;
+            border:none;
+            border-radius:5px;
+            background:#1677ff;
+            color:white;
+            cursor:pointer;
+            margin:5px;
+        }
+
+        button:hover{
+            background:#0958d9;
+        }
+
+        input{
+            padding:10px;
+            width:220px;
+            border:1px solid #ddd;
+            border-radius:5px;
+        }
+
+        #result{
+            margin-top:15px;
+            min-height:120px;
+            background:#f7f7f7;
+            padding:15px;
+            border-radius:5px;
+            white-space:pre-wrap;
+            overflow:auto;
+        }
+
+        #map{
+            width:100%;
+            height:600px;
+            border-radius:10px;
+            overflow:hidden;
+        }
+
+    </style>
+    ```
+
+</head>
+
+<body>
+
+<div class="header">
+    Redis GEO 地标管理系统
+</div>
+
+<div class="container">
+
+    ```
+    <div class="panel">
+
+        <button onclick="initData()">
+            初始化地标
+        </button>
+
+
+        <button onclick="getCurrentLocation()">
+            查看当前位置
+        </button>
+
+        <button onclick="findNearbyByRadius()">
+            查询范围内地标
+        </button>
+        <input
+                id="radius"
+                type="number"
+                value="10"
+                min="1"
+                style="width:80px">
+
+        KM
+
+
+        <button onclick="findNearby10Km()">
+            查找附近地标（10km）
+        </button>
+
+        <button onclick="showAllLandmarks()">
+            查询全部地标
+        </button>
+        <br><br>
+
+        <input
+                type="text"
+                id="queryName"
+                placeholder="请输入地标名称">
+
+        <button onclick="detail()">
+            查看详情
+        </button>
+
+        <button onclick="deleteLandmark()">
+            删除地标
+        </button>
+
+        <hr>
+
+        <h3>添加地标</h3>
+
+        <input
+                id="addName"
+                placeholder="地标名称">
+
+        <br><br>
+
+        <input
+                id="longitude"
+                placeholder="经度">
+
+        <br><br>
+
+        <input
+                id="latitude"
+                placeholder="纬度">
+
+        <br><br>
+
+        <input
+                id="description"
+                placeholder="地标简介">
+
+        <br><br>
+
+        <button onclick="addLandmark()">
+            添加地标
+        </button>
+
+        <div id="result">
+            <script>
+                document.getElementById("result").innerText="";
+            </script>
+        </div>
+
+    </div>
+
+    <div class="panel">
+        <div id="map"></div>
+    </div>
+    ```
+
+</div>
+
+<script src="https://webapi.amap.com/maps?v=2.0&key=YOUR_AMAP_KEY"></script>
+
+<script>
+
+    let map = new AMap.Map("map",{
+
+        zoom:11,
+
+        center:[
+            103.8108,
+            30.6946
+        ]
+    });
+
+    let markers = [];
+
+    // 当前定位标记
+    let currentMarker = null;
+
+    // 10KM查询结果标记
+    let nearbyMarkers = [];
+
+
+    function clearMarkers(){
+
+        map.remove(markers);
+
+        markers=[];
+    }
+
+    function loadLandmarks(){
+
+        clearMarkers();
+
+        fetch("/geo/all")
+            .then(res=>res.json())
+            .then(data=>{
+
+                data.forEach(item=>{
+
+                    let marker = new AMap.Marker({
+
+                        position:[
+                            item.longitude,
+                            item.latitude
+                        ],
+
+                        title:item.name,
+
+                        icon:
+                            "https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png"
+                    });
+
+                    map.add(marker);
+
+                    markers.push(marker);
+                });
+
+            })
+            .catch(error=>{
+
+                console.log(error);
+
+                document.getElementById("result")
+                    .innerHTML =
+                    "查询失败";
+            });
+    }
+
+    function initData(){
+
+        fetch("/geo/init")
+            .then(res=>res.text())
+            .then(data=>{
+
+                loadLandmarks();
+
+                document
+                    .getElementById("result")
+                    .innerHTML =
+                    "<b>初始化成功</b>";
+            })
+
+            .catch(error=>{
+
+                console.log(error);
+
+                document
+                    .getElementById("result")
+                    .innerHTML =
+                    "<span style='color:red'>初始化失败</span>";
+            });
+    }
+
+
+    function detail(){
+
+        let name =
+            document
+                .getElementById("queryName")
+                .value;
+
+        fetch(
+            "/geo/detail?name="
+            + encodeURIComponent(name)
+        )
+            .then(res=>res.json())
+            .then(data=>{
+
+                document
+                    .getElementById("result")
+                    .innerText =
+                    JSON.stringify(
+                        data,
+                        null,
+                        2
+                    );
+            });
+    }
+
+    function deleteLandmark(){
+
+        let name =
+            document
+                .getElementById("queryName")
+                .value;
+
+        fetch(
+            "/geo/delete?name="
+            + encodeURIComponent(name)
+        )
+            .then(res=>res.text())
+            .then(data=>{
+
+                document
+                    .getElementById("result")
+                    .innerText =
+                    data;
+
+                loadLandmarks();
+            });
+    }
+
+
+    function getCurrentLocation(){
+
+        if(!navigator.geolocation){
+
+            alert("当前浏览器不支持定位");
+
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+
+            function(position){
+
+                let longitude =
+                    position.coords.longitude;
+
+                let latitude =
+                    position.coords.latitude;
+
+                let accuracy =
+                    position.coords.accuracy;
+
+                map.setCenter([
+                    longitude,
+                    latitude
+                ]);
+
+                map.setZoom(15);
+
+                // 删除旧当前位置标记
+                if(currentMarker){
+
+                    map.remove(
+                        currentMarker
+                    );
+                }
+
+                // 添加当前位置标记
+                currentMarker =
+                    new AMap.Marker({
+
+                        position:[
+                            longitude,
+                            latitude
+                        ],
+
+                        title:"我的位置"
+                    });
+
+                map.add(
+                    currentMarker
+                );
+
+                // 查询最近地标
+                fetch(
+                    "/geo/nearest?longitude="
+                    + longitude +
+                    "&latitude="
+                    + latitude
+                )
+                    .then(res=>res.json())
+                    .then(data=>{
+
+                        // 页面显示
+                        document
+                            .getElementById("result")
+                            .innerText =
+
+                            "当前位置\n\n"
+
+                            + "经度："
+                            + longitude
+
+                            + "\n纬度："
+                            + latitude
+
+                            + "\n定位精度："
+                            + accuracy.toFixed(2)
+                            + " 米"
+
+                            + "\n\n最近地标："
+                            + data.name
+
+                            + "\n距离："
+                            + data.distance;
+
+                        // 最近地标标记
+                        let nearestMarker =
+                            new AMap.Marker({
+
+                                position:[
+                                    data.longitude,
+                                    data.latitude
+                                ],
+
+                                title:data.name
+                            });
+
+                        map.add(
+                            nearestMarker
+                        );
+
+                        // 最近地标信息窗
+                        let info =
+                            new AMap.InfoWindow({
+
+                                content:
+                                    "<h3>"
+                                    + data.name
+                                    + "</h3>"
+                                    + "<p>距离："
+                                    + data.distance
+                                    + "</p>"
+                            });
+
+                        info.open(
+                            map,
+                            nearestMarker.getPosition()
+                        );
+
+                        // 绘制连线
+                        let polyline =
+                            new AMap.Polyline({
+
+                                path:[
+                                    [
+                                        longitude,
+                                        latitude
+                                    ],
+                                    [
+                                        data.longitude,
+                                        data.latitude
+                                    ]
+                                ],
+
+                                strokeWeight:5
+                            });
+
+                        map.add(
+                            polyline
+                        );
+
+                    });
+
+            },
+
+            function(error){
+
+                console.log(error);
+
+                alert(
+                    "定位失败，请允许浏览器获取位置权限"
+                );
+            }
+        );
+    }
+
+
+    function findNearby10Km(){
+
+        if(!navigator.geolocation){
+
+            alert("浏览器不支持定位");
+
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+
+            function(position){
+
+                let longitude =
+                    position.coords.longitude;
+
+                let latitude =
+                    position.coords.latitude;
+
+                // 清除上次查询结果
+                map.remove(
+                    nearbyMarkers
+                );
+
+                nearbyMarkers = [];
+
+                fetch(
+
+                    "/geo/near10km?longitude="
+                    + longitude
+                    + "&latitude="
+                    + latitude
+
+                )
+                    .then(res => res.json())
+
+                    .then(data => {
+
+                        let text =
+                            "当前位置10KM内地标\n\n";
+
+                        data.forEach(item => {
+
+                            text +=
+                                item.name
+                                + "（"
+                                + item.distance
+                                + "）\n";
+
+                            let marker =
+                                new AMap.Marker({
+
+                                    position:[
+                                        item.longitude,
+                                        item.latitude
+                                    ],
+
+                                    title:item.name
+                                });
+
+                            map.add(marker);
+
+                            nearbyMarkers.push(marker);
+
+                            // 点击显示信息窗
+                            marker.on("click", function(){
+
+                                let info =
+                                    new AMap.InfoWindow({
+
+                                        content:
+                                            "<h3>"
+                                            + item.name
+                                            + "</h3>"
+                                            + "<p>距离当前位置："
+                                            + item.distance
+                                            + "</p>"
+                                    });
+
+                                info.open(
+                                    map,
+                                    marker.getPosition()
+                                );
+
+                            });
+
+                        });
+
+                        document
+                            .getElementById("result")
+                            .innerText = text;
+
+                    })
+
+                    .catch(error => {
+
+                        console.log(error);
+
+                        alert("查询失败");
+
+                    });
+
+            },
+
+            function(error){
+
+                console.log(error);
+
+                alert(
+                    "请允许浏览器获取当前位置"
+                );
+
+            }
+
+        );
+
+    }
+
+    function findNearbyByRadius(){
+
+        let radius =
+
+            document
+                .getElementById("radius")
+                .value;
+
+        if(radius <= 0){
+
+            alert("请输入正确半径");
+
+            return;
+        }
+
+        if(!navigator.geolocation){
+
+            alert("浏览器不支持定位");
+
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+
+            function(position){
+
+                let longitude =
+                    position.coords.longitude;
+
+                let latitude =
+                    position.coords.latitude;
+
+                // 清除旧标记
+
+                map.remove(
+                    nearbyMarkers
+                );
+
+                nearbyMarkers = [];
+
+                fetch(
+
+                    "/geo/near?"
+
+                    + "longitude="
+
+                    + longitude
+
+                    + "&latitude="
+
+                    + latitude
+
+                    + "&radius="
+
+                    + radius
+
+                )
+
+                    .then(res => res.json())
+
+                    .then(data => {
+
+                        let text =
+
+                            radius
+
+                            + "KM范围内地标\n\n";
+
+                        data.forEach(item => {
+
+                            text +=
+
+                                item.name
+
+                                + "（"
+
+                                + item.distance
+
+                                + "）\n";
+
+                            let marker =
+                                new AMap.Marker({
+
+                                    position:[
+                                        item.longitude,
+                                        item.latitude
+                                    ],
+
+                                    title:item.name
+                                });
+
+                            map.add(marker);
+
+                            nearbyMarkers.push(marker);
+
+                            marker.on("click", function(){
+
+                                let info =
+                                    new AMap.InfoWindow({
+
+                                        content:
+
+                                            "<h3>"
+
+                                            + item.name
+
+                                            + "</h3>"
+
+                                            + "<p>距离："
+
+                                            + item.distance
+
+                                            + "</p>"
+                                    });
+
+                                info.open(
+                                    map,
+                                    marker.getPosition()
+                                );
+
+                            });
+
+                        });
+
+                        document
+                            .getElementById("result")
+                            .innerText = text;
+
+                        if(data.length === 0){
+
+                            document
+                                .getElementById("result")
+                                .innerText =
+
+                                radius
+
+                                + "KM范围内没有地标";
+                        }
+
+                    })
+
+                    .catch(error => {
+
+                        console.log(error);
+
+                        alert("查询失败");
+
+                    });
+
+            },
+
+            function(error){
+
+                console.log(error);
+
+                alert(
+                    "请允许浏览器定位"
+                );
+
+            }
+
+        );
+
+    }
+    function addLandmark(){
+
+        let name =
+            document
+                .getElementById("addName")
+                .value;
+
+        let longitude =
+            document
+                .getElementById("longitude")
+                .value;
+
+        let latitude =
+            document
+                .getElementById("latitude")
+                .value;
+
+        let description =
+            document
+                .getElementById("description")
+                .value;
+
+        if(
+            name === "" ||
+            longitude === "" ||
+            latitude === ""
+        ){
+            alert("请填写完整信息");
+            return;
+        }
+
+        fetch(
+            "/geo/add",
+            {
+                method:"POST",
+
+                headers:{
+                    "Content-Type":
+                        "application/x-www-form-urlencoded"
+                },
+
+                body:
+                    "name="
+                    + encodeURIComponent(name)
+                    + "&longitude="
+                    + longitude
+                    + "&latitude="
+                    + latitude
+                    + "&description="
+                    + encodeURIComponent(description)
+            }
+        )
+            .then(res=>res.text())
+            .then(data=>{
+
+                document
+                    .getElementById("result")
+                    .innerText =
+                    data;
+
+                loadLandmarks();
+
+                document
+                    .getElementById("addName")
+                    .value="";
+
+                document
+                    .getElementById("longitude")
+                    .value="";
+
+                document
+                    .getElementById("latitude")
+                    .value="";
+
+                document
+                    .getElementById("description")
+                    .value="";
+            })
+            .catch(error=>{
+
+                console.log(error);
+
+                alert("添加失败");
+            });
+    }
+
+    function showAllLandmarks(){
+
+        fetch("/geo/all")
+            .then(res=>res.json())
+            .then(data=>{
+
+                // 按名称排序
+                data.sort((a,b)=>
+                    a.name.localeCompare(
+                        b.name,
+                        "zh-CN"
+                    )
+                );
+
+                let html = "";
+
+                html +=
+                    "<h3>全部地标</h3>";
+
+                html +=
+                    "<p><b>地标总数："
+                    + data.length
+                    + "</b></p>";
+
+                html += "<ol>";
+
+                data.forEach(item=>{
+
+                    html +=
+                        "<li>"
+                        + item.name
+                        + "</li>";
+                });
+
+                html += "</ol>";
+
+                document
+                    .getElementById("result")
+                    .innerHTML = html;
+            });
+    }
+
+</script>
+
+</body>
+</html>
